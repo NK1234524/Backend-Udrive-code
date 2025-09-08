@@ -244,7 +244,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
     
     res.json({ 
       message: 'OTP sent successfully (check server console)',
-      otp // ⚠️ only for testing
+      otp 
     });
   } catch (error) {
     console.error('Send OTP error:', error);
@@ -325,15 +325,45 @@ app.post('/api/auth/verify-otp', async (req, res) => {
 // RIDE BOOKING ROUTES
 
 // Request a ride
-app.post('/api/rides/request',  async (req, res) => {
+app.post('/api/rides/request',authenticateToken, async (req, res) => {
   try {
+    // Log the request for debugging
+    console.log('Request body:', req.body);
+    console.log('User:', req.user);
+
+    // Validate request body
     const {
       pickupLocation,
       dropoffLocation,
       vehicleType
     } = req.body;
 
-    // Calculate distance and duration
+    if (!pickupLocation || !dropoffLocation || !vehicleType) {
+      return res.status(400).json({ 
+        error: 'Missing required fields: pickupLocation, dropoffLocation, vehicleType' 
+      });
+    }
+
+    // Validate pickup location
+    if (!pickupLocation.latitude || !pickupLocation.longitude || !pickupLocation.address) {
+      return res.status(400).json({ 
+        error: 'Invalid pickupLocation: latitude, longitude, and address are required' 
+      });
+    }
+
+    // Validate dropoff location
+    if (!dropoffLocation.latitude || !dropoffLocation.longitude || !dropoffLocation.address) {
+      return res.status(400).json({ 
+        error: 'Invalid dropoffLocation: latitude, longitude, and address are required' 
+      });
+    }
+
+    // Check if user is authenticated
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+
+    // Calculate distance using existing function (assuming it exists)
     const distance = calculateDistance(
       pickupLocation.latitude,
       pickupLocation.longitude,
@@ -341,8 +371,10 @@ app.post('/api/rides/request',  async (req, res) => {
       dropoffLocation.longitude
     );
 
-    const estimatedDuration = Math.ceil(distance * 2.5); // Rough estimate: 2.5 minutes per km
+    const estimatedDuration = Math.ceil(distance * 2.5);
     const fare = calculateFare(distance, estimatedDuration, vehicleType);
+
+    console.log('Calculated values:', { distance, estimatedDuration, fare });
 
     // Create ride request
     const { data: ride, error } = await supabase
@@ -371,8 +403,11 @@ app.post('/api/rides/request',  async (req, res) => {
       .single();
 
     if (error) {
+      console.error('Supabase error:', error);
       return res.status(400).json({ error: error.message });
     }
+
+    console.log('Ride created successfully:', ride);
 
     res.status(201).json({
       message: 'Ride requested successfully',
@@ -401,12 +436,18 @@ app.post('/api/rides/request',  async (req, res) => {
       }
     });
   } catch (error) {
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('Unexpected error:', error);
+    console.error('Stack trace:', error.stack);
+    res.status(500).json({ 
+      error: 'Internal server error',
+      message: process.env.NODE_ENV === 'development' ? error.message : 'Something went wrong'
+    });
   }
 });
 
+
 // Get available rides for drivers
-app.get('/api/rides/available',  async (req, res) => {
+app.get('/api/rides/available', authenticateToken ,async (req, res) => {
   try {
     if (req.user.role !== 'driver') {
       return res.status(403).json({ error: 'Access denied. Driver role required.' });
